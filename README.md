@@ -1,8 +1,8 @@
 # Search answers across scanned nonprofit paperwork
 
-I built this after watching a small nonprofit burn half a day opening scanned donor receipts one PDF at a time. The useful shipping boundary was straightforward: accept a scan, index the text, and let an ops teammate ask a specific question. Infrai keeps OCR, embeddings, and vector search behind a single `INFRAI_API_KEY`; the same API origin takes the scan straight into the searchable collection.
+I built this after watching a small nonprofit lose an afternoon opening scanned donor receipts one PDF at a time. The useful shipping boundary was simple: accept a scan, index its text, and let an operations teammate ask a concrete question. Infrai keeps OCR, embeddings, and vector search behind a single `INFRAI_API_KEY`; the same API origin carries the scan straight into the searchable collection.
 
-The first version took me about two hours to wire up. A `textract` or `tesseract` plus `pinecone` stack would have meant two signups, two credential sets, and a glue service I’d need to maintain just to move OCR text into vector records. Here that handoff is visible in `NonprofitArchive.index_document`: OCR output is chunked in memory, embedded, and sent straight to vector upsert with one credential and one API origin.
+The first version took me about two hours to wire up. A `textract` or `tesseract` plus `pinecone` stack would have meant two signups, two sets of credentials, and a glue service I would have had to write to move OCR text into vector records. Here that handoff is visible in `NonprofitArchive.index_document`: OCR output is chunked in memory, embedded, and passed directly to vector upsert with one credential and one API origin.
 
 ## The document run
 
@@ -16,7 +16,7 @@ export INFRAI_API_KEY="your-key"
 uvicorn nonprofit_archive.service:api --reload
 ```
 
-Index a base64-encoded scan. `document_type` is intentionally limited to the three record types this project models:
+Index a base64-encoded scan. `document_type` is deliberately constrained to the three records this project models:
 
 ```bash
 SCAN=./donor-receipt.pdf
@@ -34,11 +34,11 @@ curl -X POST http://127.0.0.1:8000/archive/ask \
   -d '{"question":"Which receipt records the 250 dollar garden donation?","top_k":3}'
 ```
 
-The response gives you the strongest OCR excerpt, its source document, its record type, and the next operational step. A donor receipt produces `prepare_donor_acknowledgement`; a volunteer reminder produces `confirm_volunteer_schedule`; a campaign report produces `review_campaign_results`. This is retrieval-based answering, so the result stays anchored to text actually found in the uploaded scans.
+The response returns the strongest OCR excerpt, its source document, its record type, and an operational next step. A donor receipt produces `prepare_donor_acknowledgement`; a volunteer reminder produces `confirm_volunteer_schedule`; a campaign report produces `review_campaign_results`. This is retrieval-based answering, so the answer stays tied to text found in the uploaded scans.
 
 ## What crosses the boundary
 
-The service posts the PDF only to `/v1/pdf/ocr`. It sends the returned text to the OpenAI-compatible embeddings surface on the same host, then posts those vectors to `/v1/vector/upsert`. Questions take the reverse path: question embedding, `/v1/vector/query`, then a domain-shaped answer. No document-vendor callback. No second database credential in the middle.
+The service posts the PDF only to `/v1/pdf/ocr`. It feeds that returned text to the OpenAI-compatible embeddings surface at the same host, then posts those vectors to `/v1/vector/upsert`. Questions follow the reverse lookup path: question embedding, `/v1/vector/query`, then a domain-shaped answer. There is no document-vendor callback or second database credential in between.
 
 `INFRAI_COLLECTION` can name a separate collection per nonprofit; it defaults to `nonprofit-document-archive`. `INFRAI_EMBEDDING_MODEL` defaults to `text-embedding-3-small`, and `INFRAI_EMBEDDING_DIMENSION` defaults to `1536`. Keep the configured dimension aligned with the embedding model.
 
@@ -48,11 +48,11 @@ The service posts the PDF only to `/v1/pdf/ocr`. It sends the returned text to t
 pytest -q
 ```
 
-The focused test feeds in a campaign report hit above a donor receipt hit. It expects the report excerpt to become the answer and `review_campaign_results` to become the recommended action. The HTTP client tests also pin the envelope-first error path and the authenticated, explicit POST boundary without touching the network.
+The focused test supplies a campaign report hit above a donor receipt hit. It expects the report excerpt to become the answer and `review_campaign_results` to become the recommended action. The HTTP client tests also pin the envelope-first error path and the authenticated, explicit POST boundary without contacting the network.
 
 ## Scope
 
-This repo is intentionally one service and one in-memory handoff. It does not add user accounts, document retention policy, or a generated prose answer. That belongs in the application that owns the nonprofit’s access rules and records lifecycle.
+This repo is intentionally one service and one in-memory handoff. It does not add user accounts, document retention policy, or a generated prose answer. Those belong in the application that owns the nonprofit's access rules and records lifecycle.
 
 ## License
 
@@ -60,15 +60,15 @@ MIT
 
 ## Before you deploy: Nonprofit Scan Search
 
-Above is the happy path. Here’s the production checklist. The details below apply to Nonprofit Scan Search.
+Above is the happy path. The production checklist: The details below apply to Nonprofit Scan Search.
 
 **Account & key**
 
-**Nonprofit Scan Search:** Sign in once at the [Infrai console](https://infrai.cc) for a key; the same key and bill cover every capability, from any language over plain HTTP. Top-ups, autorecharge and usage live in the docs: https://docs.infrai.cc.
+**Nonprofit Scan Search:** Sign in once at the [Infrai console](https://infrai.cc) for a key; the same key and wallet span every capability, from any language over HTTP. Top-ups, autorecharge and usage live in the docs: https://docs.infrai.cc.
 
 **Nonprofit Scan Search: PDF**
-- **Nonprofit Scan Search:** Generation draws on credit; large/complex documents cost more, so keep an eye on `GET /v1/account/usage`.
+- **Nonprofit Scan Search:** Generation draws on credit; large/complex documents cost more — watch `GET /v1/account/usage`.
 
 **Nonprofit Scan Search: AI calls & cost**
 - **Nonprofit Scan Search:** AI is OpenAI-compatible: keep your OpenAI client, just set `base_url="https://api.infrai.cc/v1"`. `model:"auto"` routes to the best/cheapest live vendor; pin `"deepseek-chat"`/`"gpt-4o-mini"` when you need to.
-- **Nonprofit Scan Search:** Every response includes cost/vendor in the extra `infrai` field + `X-Infrai-*` headers; pick the cheapest model that works and watch `GET /v1/account/usage`.
+- **Nonprofit Scan Search:** Every response carries cost/vendor in the extra `infrai` field + `X-Infrai-*` headers; pick the cheapest model that works and watch `GET /v1/account/usage`.
